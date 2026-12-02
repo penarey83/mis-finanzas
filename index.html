@@ -264,13 +264,38 @@ function colRef(path){return{path,doc:id=>docRef(path+'/'+(id||rid())),
     const iv=setInterval(load,30000);return()=>{alive=false;clearInterval(iv);sb.removeChannel(ch)}}}}
 const db={doc:docRef,collection:colRef};
 
+/* ---------- dictado por voz (micrófono del iPhone) ---------- */
+function micField(){return document.getElementById(window.__dictOwner==='sh'?'sh-q':'q')}
+function makeDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const L={p:[],f:[],s:[]};let rec=null,state='idle',stopping=false;
+  const emit=(k,v)=>L[k].forEach(fn=>{try{fn(v)}catch(e){}});const setS=s=>{state=s;emit('s',{state:s})};
+  const kbTip=()=>{const f=micField();if(f){f.focus()}toast2('Toca el micrófono 🎤 del teclado del iPhone para dictar.')};
+  async function askMic(){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return true;
+    try{const st=await navigator.mediaDevices.getUserMedia({audio:true});st.getTracks().forEach(t=>t.stop());return true}
+    catch(e){if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')){toast2('Sin permiso para el micrófono. En el iPhone ve a Ajustes › Safari › Micrófono (o Ajustes › Mis Finanzas) y elige Permitir.');return false}return true}}
+  return{
+    onPartial(fn){L.p.push(fn)},onFinal(fn){L.f.push(fn)},onState(fn){L.s.push(fn)},
+    async start(){if(state==='listening')return;
+      if(!SR){kbTip();throw {code:'unsupported'}}
+      if(!(await askMic()))throw {code:'denied'};
+      rec=new SR();rec.lang='es-CR';rec.interimResults=true;rec.continuous=!/iphone|ipad|ipod/i.test(navigator.userAgent);rec.maxAlternatives=1;stopping=false;
+      rec.onstart=()=>setS('listening');
+      rec.onresult=ev=>{let interim='';for(let i=ev.resultIndex;i<ev.results.length;i++){const r=ev.results[i],t=r[0].transcript.trim();if(r.isFinal){emit('p',{text:''});emit('f',{text:t})}else interim+=' '+t}if(interim.trim())emit('p',{text:interim.trim()})};
+      rec.onerror=ev=>{const c=ev.error;if(c==='not-allowed')toast2('Sin permiso para el micrófono o el reconocimiento de voz. Actívalo en Ajustes del iPhone › Safari › Micrófono.');
+        else if(c==='service-not-allowed'||c==='language-not-supported')kbTip();
+        else if(c==='no-speech')toast2('No te escuché. Toca el micrófono y habla de nuevo.');
+        else if(c==='network')toast2('El dictado necesita internet.');
+        else if(c!=='aborted')toast2('No se pudo usar el micrófono ('+c+').')};
+      rec.onend=()=>{rec=null;setS('idle')};
+      try{rec.start()}catch(e){rec=null;kbTip();throw {code:'unsupported'}}},
+    async stop(){stopping=true;if(rec){try{rec.stop()}catch(e){}}else setS('idle')}}}
+const DICT=makeDict();
 let api=null;
 async function buildApi(session){const u=session.user,md=u.user_metadata||{};
   const name=[md.nombre,md.apellidos].filter(Boolean).join(' ');
   return{db,
     user:{id:async()=>u.id,me:async()=>({id:u.id,name:md.nombre||'',email:u.email}),name:async()=>md.nombre||'',isOwner:async()=>false,canEdit:async()=>true,can:async()=>true,profiles:async ids=>Object.fromEntries([].concat(ids).map(i=>[i,{id:i,name:i===u.id?name:''}]))},
     assets:{upload:async file=>{const ext=(file.type.split('/')[1]||'jpg').replace(/[^a-z0-9]/g,'');const id=u.id+'/'+rid()+'.'+ext;const {error}=await sb.storage.from('facturas').upload(id,file,{contentType:file.type,upsert:false});if(error)throw err(error);return{id,url:window.__photoUrl(id)}}},
-    sample:null,dictation:null}}
+    sample:null,dictation:DICT}}
 async function start(session){if(!session){showAuth();return}$$('#auth').hidden=true;
   if(!api){api=await buildApi(session);window.__readyRes(api);window.__user=session.user;document.dispatchEvent(new Event('app-ready'))}}
 function showAuth(){$$('#auth').hidden=false}
@@ -311,28 +336,91 @@ async function enablePush(){
     toast2('Notificaciones activadas.');}catch(e){toast2('No se pudo activar: '+(e.message||e))}paintAcct()}
 async function checkUpdate(btn){btn.disabled=true;btn.textContent='Buscando…';try{await reg?.update()}catch(e){}
   setTimeout(()=>{if(reg&&reg.waiting){btn.textContent='Actualizando…';reg.waiting.postMessage('skipWaiting')}else{btn.disabled=false;btn.textContent='Ya tienes la última versión';setTimeout(()=>paintAcct(),2500)}},1500)}
+window.__enablePush=()=>enablePush();window.__toast2=m=>toast2(m);
 function toast2(m){const t=document.getElementById('toast');if(!t)return alert(m);document.getElementById('tmsg').textContent=m;document.getElementById('tundo').hidden=true;t.hidden=false;setTimeout(()=>t.hidden=true,5000)}
 const escH=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function paintAcct(){const box=document.getElementById('acct');if(!box||!window.__user)return;const md=window.__user.user_metadata||{};
   const perm='Notification' in window?Notification.permission:'unsupported';
   box.innerHTML=`<div class="sec">Tu cuenta</div><div class="card"><div class="set"><label>${escH([md.nombre,md.apellidos].filter(Boolean).join(' ')||'Sin nombre')}</label><span class="cap">${escH(window.__user.email)}</span></div><button class="act" id="ac-out">Cerrar sesión</button><button class="act d" id="ac-del">Eliminar mi cuenta y mis datos</button></div>
   <div class="sec">Notificaciones</div><div class="card"><div class="set"><label>Avisos de gastos, cobros y deudas</label><span class="cap">${perm==='granted'?'Activadas':perm==='denied'?'Bloqueadas':'Apagadas'}</span></div>${perm==='granted'?'':`<button class="act" id="ac-push">${perm==='denied'?'Cómo activarlas':'Activar notificaciones'}</button>`}</div>
-  <div class="sec">Aplicación</div><div class="card"><div class="set"><label>Versión</label><span class="cap">${escH(C.APP_VERSION||'')}</span></div><button class="act" id="ac-upd">${window.__updReady?'Hay una actualización: actualizar ahora':'Buscar actualización'}</button></div>`}
+  <div class="sec">Aplicación</div><div class="card"><div class="set"><label>Versión</label><span class="cap">${escH(C.APP_VERSION||'')}</span></div><button class="act" id="ac-tut">Ver la guía de la app</button><button class="act" id="ac-upd">${window.__updReady?'Hay una actualización: actualizar ahora':'Buscar actualización'}</button></div>`}
 new MutationObserver(()=>{const b=document.getElementById('acct');if(b&&!b.childElementCount)paintAcct()}).observe(document.body,{childList:true,subtree:true});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.id==='ac-out'){await sb.auth.signOut();location.reload()}
   if(b.id==='ac-push'){if(Notification.permission==='denied')toast2('En el iPhone ve a Ajustes › Notificaciones › Mis Finanzas y actívalas.');else enablePush()}
   if(b.id==='ac-upd'){checkUpdate(b)}
+  if(b.id==='ac-tut'&&window.showTutorial){window.showTutorial()}
   if(b.id==='ac-del'){if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='Toca otra vez: se borra todo y no se puede deshacer';return}
     const {error}=await sb.rpc('delete_my_account');if(error){toast2('No se pudo eliminar: '+error.message);return}await sb.auth.signOut();location.reload()}
   if(b.id==='np-yes'){document.getElementById('np').remove();enablePush()}
   if(b.id==='np-no'){document.getElementById('np').remove();try{localStorage.setItem('np-later',Date.now())}catch(e){}}});
 /* invitación a activar notificaciones, una vez instalada */
-document.addEventListener('app-ready',()=>{setTimeout(()=>{if(!('Notification' in window)||Notification.permission!=='default')return;if(ios&&!standalone)return;
+document.addEventListener('app-ready',()=>{setTimeout(()=>{if(!('Notification' in window)||Notification.permission!=='default')return;const tt=document.getElementById('tut');if(tt&&!tt.hidden)return;if(ios&&!standalone)return;
   let later=0;try{later=+localStorage.getItem('np-later')||0}catch(e){}if(Date.now()-later<3*864e5)return;
   const d=document.createElement('div');d.id='np';d.className='shtoast';d.style.cssText='top:auto;bottom:calc(84px + env(safe-area-inset-bottom));max-width:440px;width:calc(100% - 32px)';
   d.innerHTML='<b>¿Activamos las notificaciones?</b><div style="margin:4px 0 8px">Te avisamos cuando alguien agrega un gasto, cuando te cobran y a las 10 p. m. si tienes deudas pendientes.</div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn2" id="np-no">Ahora no</button><button class="btn2 g" id="np-yes">Activar</button></div>';
   document.body.appendChild(d)},1500)});
+</script>
+<style>
+.tut{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 12px) 20px calc(20px + env(safe-area-inset-bottom))}
+.tut[hidden]{display:none}.tut .top{display:flex;justify-content:flex-end;min-height:44px}.tut .top button{color:var(--blue);font-size:17px;min-height:44px;padding:0 4px}
+.tut .slides{flex:1;max-width:440px;width:100%;margin:0 auto;display:flex;flex-direction:column;justify-content:center;overflow:auto}
+.tut .ico{width:76px;height:76px;border-radius:20px;display:grid;place-items:center;margin:0 auto 18px;color:#fff;font-size:38px}
+.tut h2{font-size:28px;text-align:center;margin:0 0 8px;letter-spacing:-.3px}.tut .lead{color:var(--sub);text-align:center;font-size:16px;margin:0 0 18px;line-height:1.4}
+.tut .card{padding:4px 0}.tut .row{display:flex;gap:12px;padding:11px 14px;align-items:flex-start;font-size:15px;line-height:1.35}.tut .row+.row{border-top:.5px solid var(--sep)}
+.tut .row i{font-style:normal;font-size:20px;width:26px;text-align:center;flex:none}.tut .ex{display:block;color:var(--sub);font-size:14px;margin-top:2px}
+.tut .dots{display:flex;gap:7px;justify-content:center;margin:16px 0}.tut .dots span{width:7px;height:7px;border-radius:50%;background:var(--sep)}.tut .dots span.on{background:var(--ink)}
+.tut .nav{max-width:440px;width:100%;margin:0 auto;display:flex;gap:10px}.tut .nav .btn{flex:1}.tut .nav .back{flex:none;background:var(--fill);color:var(--ink);padding:0 18px}
+</style>
+<div class="tut" id="tut" hidden role="dialog" aria-label="Guía de la app"><div class="top"><button id="tut-skip">Saltar</button></div><div class="slides" id="tut-body"></div><div class="dots" id="tut-dots"></div><div class="nav"><button class="btn back" id="tut-back">Atrás</button><button class="btn" id="tut-next">Siguiente</button></div></div>
+<script>
+{
+const S=[
+ {c:'#007aff',e:'👋',h:'Bienvenido a Mis Finanzas',l:'Una guía rápida de lo que puedes hacer. Toma menos de un minuto.',r:[
+  ['💸','Anota gastos e ingresos en segundos','Escribiendo o hablando, como si le contaras a alguien.'],
+  ['📊','Mira en qué se te va la plata','Por categoría y por mes, con presupuestos.'],
+  ['✈️','Viaja sin enredos','Calculadora de córdobas, colones y dólares, y cuentas compartidas con tus amigos.']]},
+ {c:'#34c759',e:'✍️',h:'Anota un gasto',l:'En la pantalla Resumen, escribe arriba lo que gastaste y toca la flecha.',r:[
+  ['⌨️','Escríbelo normal','<span class="ex">“3500 almuerzo”, “gasolina 20 mil”, “pagué la luz 18500”</span>'],
+  ['🎤','O díctalo','Toca el micrófono, habla y vuelve a tocarlo para terminar. La primera vez el iPhone te pide permiso: toca <b>Permitir</b>.'],
+  ['🏷️','Se ordena solo','La app reconoce la categoría (comida, transporte, servicios…). Si se equivoca, toca el movimiento y cámbiala.']]},
+ {c:'#248a3d',e:'💰',h:'Ingresos y movimientos',l:'Lo que entra también cuenta.',r:[
+  ['➕','Anota ingresos igual','<span class="ex">“me pagaron 350 mil”, “ingreso 50000 venta”</span>'],
+  ['📋','Movimientos','Ahí ves todo lo que anotaste. Toca uno para editarlo o borrarlo.'],
+  ['🎯','Presupuestos','En Ajustes pon un tope por categoría y la app te avisa si te pasas.']]},
+ {c:'#ff9500',e:'💱',h:'Tipo de cambio y viaje',l:'En la pestaña Viaje → Calculadora.',r:[
+  ['🔄','Tipo de cambio automático','El dólar se actualiza solo cada mañana con el dato oficial del BCCR.'],
+  ['🇳🇮','Córdobas ↔ colones ↔ dólares','Pon cuántos córdobas te dan por ₡1000 (ej. 74) o por dólar, y convierte cualquier precio.'],
+  ['🤝','Para regatear','Escribe el precio que te piden y mira si te conviene, o cuánto ofrecer según lo que estás dispuesto a pagar.']]},
+ {c:'#af52de',e:'👥',h:'Viaje compartido',l:'En Viaje → Viaje compartido. Cualquiera puede crear uno.',r:[
+  ['🆕','Crea el viaje','Toca <b>Nuevo viaje compartido</b>, ponle nombre y listo.'],
+  ['📲','Invita con QR o link','Hasta 15 personas. Ellos escanean, crean su cuenta y tocan su nombre.'],
+  ['🧾','Divide gastos','En partes iguales, montos distintos, préstamo a una persona o con foto de la factura. También puedes escribirlo o dictarlo: “pagué 30 mil la cena entre todos”.']]},
+ {c:'#ff3b30',e:'🔔',h:'Avisos y cobros',l:'Así nadie se olvida de pagar.',r:[
+  ['🟡','Aviso amarillo','Cuando alguien agrega un gasto, al grupo le llega quién fue y cuánto.'],
+  ['🔴','Aviso rojo a las 10 p. m.','Si alguien debe, le llega “pague su deuda antes de terminar el día”.'],
+  ['⏱️','Recordatorios','Quien prestó puede enviar hasta 2 avisos por hora y ver un resumen de quién le debe.']]},
+ {c:'#8e8e93',e:'⚙️',h:'Permisos y ajustes',l:'Activa esto para aprovechar todo.',r:[
+  ['🎤','Micrófono','Para dictar tus gastos.'],
+  ['🔔','Notificaciones','Para los avisos de gastos y deudas. En iPhone funcionan con la app abierta desde la pantalla de inicio.'],
+  ['⬇️','Actualizar','En Ajustes → Aplicación toca <b>Buscar actualización</b> cuando haya una versión nueva. Esta guía también está ahí.']],last:true}
+];
+let i=0;const $t=id=>document.getElementById(id);
+function key(){return 'mf-tut-v1-'+(window.__user?window.__user.id:'')}
+function draw(){const s=S[i];$t('tut-body').innerHTML=`<div class="ico" style="background:${s.c}">${s.e}</div><h2>${s.h}</h2><p class="lead">${s.l}</p><div class="card">${s.r.map(r=>`<div class="row"><i>${r[0]}</i><div><b>${r[1]}</b><span class="ex" style="color:var(--sub)">${r[2]}</span></div></div>`).join('')}</div>`;
+  $t('tut-dots').innerHTML=S.map((_,k)=>`<span class="${k===i?'on':''}"></span>`).join('');
+  $t('tut-back').hidden=i===0;$t('tut-next').textContent=s.last?'Permitir micrófono y avisos':'Siguiente';$t('tut-skip').textContent=s.last?'Ahora no':'Saltar';$t('tut-body').scrollTop=0}
+function done(){$t('tut').hidden=true;try{localStorage.setItem(key(),'1')}catch(e){}}
+window.showTutorial=()=>{i=0;draw();$t('tut').hidden=false};
+async function perms(){done();
+  try{if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){const st=await navigator.mediaDevices.getUserMedia({audio:true});st.getTracks().forEach(t=>t.stop())}}catch(e){}
+  try{if('Notification' in window&&Notification.permission==='default'&&window.__enablePush){const np=document.getElementById('np');if(np)np.remove();await window.__enablePush()}
+      else if(/iphone|ipad|ipod/i.test(navigator.userAgent)&&!(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches)&&window.__toast2)window.__toast2('Para recibir notificaciones, primero instala la app: Safari › Compartir › Agregar a inicio.')}catch(e){}}
+$t('tut-next').onclick=()=>{if(S[i].last){perms();return}i++;draw()};
+$t('tut-back').onclick=()=>{if(i>0){i--;draw()}};
+$t('tut-skip').onclick=done;
+document.addEventListener('app-ready',()=>{let seen=null;try{seen=localStorage.getItem(key())}catch(e){}if(!seen)setTimeout(window.showTutorial,300)});
+}
 </script>
 
 <script>
