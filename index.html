@@ -362,17 +362,20 @@ document.addEventListener('app-ready',()=>{setTimeout(()=>{if(!('Notification' i
   document.body.appendChild(d)},1500)});
 </script>
 <style>
-.tut{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 12px) 20px calc(20px + env(safe-area-inset-bottom))}
-.tut[hidden]{display:none}.tut .top{display:flex;justify-content:flex-end;min-height:44px}.tut .top button{color:var(--blue);font-size:17px;min-height:44px;padding:0 4px}
-.tut .slides{flex:1;max-width:440px;width:100%;margin:0 auto;display:flex;flex-direction:column;justify-content:center;overflow:auto}
-.tut .ico{width:76px;height:76px;border-radius:20px;display:grid;place-items:center;margin:0 auto 18px;color:#fff;font-size:38px}
-.tut h2{font-size:28px;text-align:center;margin:0 0 8px;letter-spacing:-.3px}.tut .lead{color:var(--sub);text-align:center;font-size:16px;margin:0 0 18px;line-height:1.4}
-.tut .card{padding:4px 0}.tut .row{display:flex;gap:12px;padding:11px 14px;align-items:flex-start;font-size:15px;line-height:1.35}.tut .row+.row{border-top:.5px solid var(--sep)}
-.tut .row i{font-style:normal;font-size:20px;width:26px;text-align:center;flex:none}.tut .ex{display:block;color:var(--sub);font-size:14px;margin-top:2px}
-.tut .dots{display:flex;gap:7px;justify-content:center;margin:16px 0}.tut .dots span{width:7px;height:7px;border-radius:50%;background:var(--sep)}.tut .dots span.on{background:var(--ink)}
-.tut .nav{max-width:440px;width:100%;margin:0 auto;display:flex;gap:10px}.tut .nav .btn{flex:1}.tut .nav .back{flex:none;background:var(--fill);color:var(--ink);padding:0 18px}
+.tut{position:fixed;inset:0;height:100dvh;z-index:60;background:var(--bg);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 6px) 16px calc(12px + env(safe-area-inset-bottom));box-sizing:border-box}
+.tut[hidden]{display:none}.tut .top{display:flex;justify-content:flex-end;min-height:40px;flex:none}.tut .top button{color:var(--blue);font-size:17px;min-height:40px;padding:0 4px}
+.tut .slides{flex:1 1 auto;min-height:0;max-width:440px;width:100%;margin:0 auto;display:flex;flex-direction:column;justify-content:safe center;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:8px}
+.tut .ico{width:60px;height:60px;border-radius:16px;display:grid;place-items:center;margin:0 auto 12px;color:#fff;font-size:30px;flex:none}
+.tut h2{font-size:24px;text-align:center;margin:0 0 6px;letter-spacing:-.3px}.tut .lead{color:var(--sub);text-align:center;font-size:15px;margin:0 0 14px;line-height:1.35}
+.tut .card{padding:2px 0;flex:none}.tut .row{display:flex;gap:10px;padding:10px 12px;align-items:flex-start;font-size:15px;line-height:1.3}.tut .row+.row{border-top:.5px solid var(--sep)}
+.tut .row i{font-style:normal;font-size:19px;width:24px;text-align:center;flex:none}.tut .ex{display:block;color:var(--sub);font-size:14px;margin-top:2px}
+.tut .foot{flex:none;max-width:440px;width:100%;margin:0 auto;background:var(--bg);padding-top:8px}
+.tut .dots{display:flex;gap:7px;justify-content:center;margin:0 0 10px}.tut .dots span{width:7px;height:7px;border-radius:50%;background:var(--sep)}.tut .dots span.on{background:var(--ink)}
+.tut .nav{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tut .nav button{min-height:50px;border-radius:14px;font-size:17px;font-weight:600;border:0;width:100%;margin:0}
+.tut .nav .back{background:var(--fill);color:var(--ink)}.tut .nav .next{background:var(--blue);color:#fff}.tut .nav.one{grid-template-columns:1fr}.tut .nav.one .back{display:none}
+@media (max-height:700px){.tut .ico{width:48px;height:48px;font-size:24px;margin-bottom:8px}.tut h2{font-size:21px}.tut .lead{font-size:14px;margin-bottom:10px}.tut .row{padding:8px 12px;font-size:14px}.tut .ex{font-size:13px}}
 </style>
-<div class="tut" id="tut" hidden role="dialog" aria-label="Guía de la app"><div class="top"><button id="tut-skip">Saltar</button></div><div class="slides" id="tut-body"></div><div class="dots" id="tut-dots"></div><div class="nav"><button class="btn back" id="tut-back">Atrás</button><button class="btn" id="tut-next">Siguiente</button></div></div>
+<div class="tut" id="tut" hidden role="dialog" aria-label="Guía de la app"><div class="top"><button id="tut-skip">Saltar</button></div><div class="slides" id="tut-body"></div><div class="foot"><div class="dots" id="tut-dots"></div><div class="nav" id="tut-nav"><button class="back" id="tut-back">Atrás</button><button class="next" id="tut-next">Siguiente</button></div></div></div>
 <script>
 {
 const S=[
@@ -409,7 +412,7 @@ let i=0;const $t=id=>document.getElementById(id);
 function key(){return 'mf-tut-v1-'+(window.__user?window.__user.id:'')}
 function draw(){const s=S[i];$t('tut-body').innerHTML=`<div class="ico" style="background:${s.c}">${s.e}</div><h2>${s.h}</h2><p class="lead">${s.l}</p><div class="card">${s.r.map(r=>`<div class="row"><i>${r[0]}</i><div><b>${r[1]}</b><span class="ex" style="color:var(--sub)">${r[2]}</span></div></div>`).join('')}</div>`;
   $t('tut-dots').innerHTML=S.map((_,k)=>`<span class="${k===i?'on':''}"></span>`).join('');
-  $t('tut-back').hidden=i===0;$t('tut-next').textContent=s.last?'Permitir micrófono y avisos':'Siguiente';$t('tut-skip').textContent=s.last?'Ahora no':'Saltar';$t('tut-body').scrollTop=0}
+  $t('tut-nav').classList.toggle('one',i===0);$t('tut-next').textContent=s.last?'Activar permisos':'Siguiente';$t('tut-skip').textContent=s.last?'Ahora no':'Saltar';$t('tut-body').scrollTop=0}
 function done(){$t('tut').hidden=true;try{localStorage.setItem(key(),'1')}catch(e){}}
 window.showTutorial=()=>{i=0;draw();$t('tut').hidden=false};
 async function perms(){done();
